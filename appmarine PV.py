@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
@@ -9,11 +10,11 @@ import pytz
 import time
 
 # ==============================================================================
-# KONFIGURASI HALAMAN & GAYA DARK-MODE INDUSTRIAL SCADA
+# KONFIGURASI HALAMAN & DARK-MODE INDUSTRIAL MARINE SCADA
 # ==============================================================================
 st.set_page_config(
-    page_title="FLOATING PV SCADA (3 AOI) - UBP GRATI",
-    page_icon="⚡",
+    page_title="MARINE PV REAL-TIME SCADA — PLTGU GRATI",
+    page_icon="🌊",
     layout="wide",
     initial_sidebar_state="expanded"
 )
@@ -21,16 +22,16 @@ st.set_page_config(
 st.markdown("""
 <style>
     .stApp {
-        background-color: #0b0f19;
+        background-color: #070b14;
         color: #e2e8f0;
     }
     .scada-header {
-        background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
+        background: linear-gradient(90deg, #0b1324 0%, #162238 100%);
         border-left: 6px solid #00f5d4;
+        border-bottom: 1px solid #1e293b;
         padding: 16px 24px;
         border-radius: 8px;
-        margin-bottom: 20px;
-        box-shadow: 0 4px 15px rgba(0, 245, 212, 0.15);
+        margin-bottom: 18px;
     }
     .scada-title {
         font-size: 25px;
@@ -39,54 +40,53 @@ st.markdown("""
         letter-spacing: 0.8px;
         margin: 0;
     }
-    .scada-subtitle {
-        font-size: 13.5px;
+    .scada-sub {
+        font-size: 13px;
         color: #94a3b8;
         margin-top: 4px;
     }
-    .kpi-card {
-        background-color: #111827;
-        border: 1px solid #1f2937;
+    .kpi-box {
+        background-color: #0f172a;
+        border: 1px solid #1e293b;
         border-top: 3px solid #38bdf8;
         border-radius: 8px;
-        padding: 16px;
+        padding: 14px;
         text-align: center;
-        box-shadow: 0 4px 10px rgba(0,0,0,0.4);
     }
-    .kpi-label {
-        font-size: 12.5px;
+    .kpi-title {
+        font-size: 12px;
         color: #94a3b8;
         text-transform: uppercase;
-        letter-spacing: 0.8px;
+        letter-spacing: 0.7px;
     }
-    .kpi-value {
-        font-size: 26px;
+    .kpi-num {
+        font-size: 25px;
         font-weight: 800;
         color: #f8fafc;
-        margin: 6px 0;
+        margin: 4px 0;
     }
-    .kpi-sub {
+    .kpi-note {
         font-size: 12px;
         color: #00f5d4;
     }
-    .alarm-normal {
-        background-color: rgba(16, 185, 129, 0.15);
+    .alarm-ok {
+        background-color: rgba(16, 185, 129, 0.14);
         border: 1px solid #10b981;
         color: #34d399;
         padding: 12px 16px;
         border-radius: 6px;
         font-weight: 600;
     }
-    .alarm-warning {
-        background-color: rgba(245, 158, 11, 0.15);
+    .alarm-warn {
+        background-color: rgba(245, 158, 11, 0.16);
         border: 1px solid #f59e0b;
         color: #fbbf24;
         padding: 12px 16px;
         border-radius: 6px;
         font-weight: 600;
     }
-    .alarm-critical {
-        background-color: rgba(239, 68, 68, 0.2);
+    .alarm-crit {
+        background-color: rgba(239, 68, 68, 0.20);
         border: 1px solid #ef4444;
         color: #f87171;
         padding: 12px 16px;
@@ -97,24 +97,111 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# WAKTU REAL-TIME WIB & HEADER
+# WAKTU REAL-TIME WIB & ALARM AUDIO BROWSER
 # ==============================================================================
-tz_wib = pytz.timezone('Asia/Jakarta')
+tz_wib = pytz.timezone("Asia/Jakarta")
 now_wib = datetime.now(tz_wib)
-waktu_str = now_wib.strftime("%d %B %Y | %H:%M:%S WIB")
+wib_str = now_wib.strftime("%d %B %Y | %H:%M:%S WIB")
 
+if "alarm_acked" not in st.session_state:
+    st.session_state.alarm_acked = False
+
+def play_alarm_beep(freq=880):
+    components.html(f"""
+        <script>
+            try {{
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sawtooth";
+                osc.frequency.value = {freq};
+                gain.gain.value = 0.08;
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                setTimeout(() => {{ osc.stop(); ctx.close(); }}, 350);
+            }} catch (e) {{}}
+        </script>
+    """, height=0)
+
+# ==============================================================================
+# DATA MASTER 3 AOI (LUAS, TAUTAN LOKASI & BATIMETRI PLTGU GRATI)
+# ==============================================================================
+AOI_DATA = {
+    "AOI 1": {
+        "nama": "AOI 1 — Dekat Outfall",
+        "luas_m2": 169576.72,
+        "warna_nama": "Merah",
+        "hex": "#ef4444",
+        "folium_color": "red",
+        "maps_url": "https://maps.app.goo.gl/cT5L7a3bbDbiRcKA9",
+        "marker": [-7.6438, 113.0169],
+        "polygon": [
+            [-7.6416, 113.0156],
+            [-7.6416, 113.0182],
+            [-7.6460, 113.0182],
+            [-7.6460, 113.0156],
+        ],
+        "kedalaman_min_m": 1.15,
+        "kedalaman_max_m": 2.27,
+        "utm_grid": "722700–723100 E | 9154300–9154900 N",
+        "karakter": "Dekat aliran outfall (perhatikan kenaikan suhu air & arus buangan)"
+    },
+    "AOI 2": {
+        "nama": "AOI 2 — Sisi Barat Jetty",
+        "luas_m2": 62818.74,
+        "warna_nama": "Hijau",
+        "hex": "#10b981",
+        "folium_color": "green",
+        "maps_url": "https://maps.app.goo.gl/Y3YMrPEDerSvccDSA",
+        "marker": [-7.6418, 113.0205],
+        "polygon": [
+            [-7.6397, 113.0198],
+            [-7.6397, 113.0212],
+            [-7.6439, 113.0212],
+            [-7.6439, 113.0198],
+        ],
+        "kedalaman_min_m": 0.15,
+        "kedalaman_max_m": 2.15,
+        "utm_grid": "723200–723700 E | 9154500–9155100 N",
+        "karakter": "Sisi barat jetty (area perairan lebih terlindung, kedalaman landai di selatan)"
+    },
+    "AOI 3": {
+        "nama": "AOI 3 — Sisi Timur Jetty",
+        "luas_m2": 119846.99,
+        "warna_nama": "Kuning",
+        "hex": "#facc15",
+        "folium_color": "orange",
+        "maps_url": "https://maps.app.goo.gl/CV7NQBargzxHdvrJ6",
+        "marker": [-7.6419, 113.0224],
+        "polygon": [
+            [-7.6397, 113.0218],
+            [-7.6397, 113.0230],
+            [-7.6441, 113.0230],
+            [-7.6441, 113.0218],
+        ],
+        "kedalaman_min_m": 1.22,
+        "kedalaman_max_m": 2.87,
+        "utm_grid": "723500–724000 E | 9154500–9155100 N",
+        "karakter": "Sisi timur jetty (kedalaman lebih dalam hingga ~2,87 m, eksposur gelombang lebih tinggi)"
+    }
+}
+
+# ==============================================================================
+# HEADER SCADA REAL-TIME WIB
+# ==============================================================================
 st.markdown(f"""
 <div class="scada-header">
-    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div>
-            <p class="scada-title">⚡ FLOATING PV SCADA & BATHYMETRY TELEMETRY — PLTGU GRATI</p>
-            <p class="scada-subtitle">
-                Referensi: Peta Batimetri ITS – DKPU – PT PLN Indonesia Power UBP Grati • 3 Zona Area of Interest (Total 352.242,45 m²)
+            <p class="scada-title">🌊 MARINE PV REAL-TIME SCADA — PLTGU GRATI</p>
+            <p class="scada-sub">
+                PT PLN Indonesia Power UBP Grati • 3 Zona Batimetri (AOI 1 Merah, AOI 2 Hijau, AOI 3 Kuning) • Total 352.242,45 m²
             </p>
         </div>
-        <div style="text-align: right;">
-            <span style="background:#0f172a; border:1px solid #00f5d4; color:#00f5d4; padding:6px 12px; border-radius:6px; font-weight:700; font-size:14px;">
-                🕒 {waktu_str}
+        <div>
+            <span style="background:#070b14; border:1px solid #00f5d4; color:#00f5d4; padding:7px 14px; border-radius:6px; font-weight:700; font-size:14px;">
+                🕒 {wib_str}
             </span>
         </div>
     </div>
@@ -122,360 +209,215 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# DATA MASTER 3 AREA OF INTEREST (SESUAI TABEL PETA BATIMETRI)
-# ==============================================================================
-AOI_MASTER = {
-    "Area of Interest 1": {
-        "lokasi": "Dekat Outfall",
-        "luas_m2": 169576.72,
-        "warna_label": "Merah",
-        "hex": "#ef4444",
-        "center": [-7.64350, 113.01680],
-        "polygon": [
-            [-7.64160, 113.01560],
-            [-7.64160, 113.01800],
-            [-7.64540, 113.01800],
-            [-7.64540, 113.01560],
-        ],
-        "kedalaman_avg": "2.8 - 4.2 m"
-    },
-    "Area of Interest 2": {
-        "lokasi": "Sisi Barat Jetty",
-        "luas_m2": 62818.74,
-        "warna_label": "Hijau",
-        "hex": "#10b981",
-        "center": [-7.64180, 113.02050],
-        "polygon": [
-            [-7.63980, 113.01980],
-            [-7.63980, 113.02115],
-            [-7.64380, 113.02115],
-            [-7.64380, 113.01980],
-        ],
-        "kedalaman_avg": "3.5 - 5.0 m"
-    },
-    "Area of Interest 3": {
-        "lokasi": "Sisi Timur Jetty",
-        "luas_m2": 119846.99,
-        "warna_label": "Kuning",
-        "hex": "#facc15",
-        "center": [-7.64195, 113.02235],
-        "polygon": [
-            [-7.63995, 113.02180],
-            [-7.63995, 113.02290],
-            [-7.64395, 113.02290],
-            [-7.64395, 113.02180],
-        ],
-        "kedalaman_avg": "3.0 - 4.6 m"
-    }
-}
-
-# ==============================================================================
-# SIDEBAR: SELEKSI AREA, PARAMETER DESAIN & SIMULASI OPERASI
+# SIDEBAR: KONTROL ZONA, PARAMETER MARINE PV & SIMULASI TELEMETRI
 # ==============================================================================
 with st.sidebar:
-    st.markdown("### 🗺️ Seleksi Area of Interest (AoI)")
-    pilihan_aoi = st.multiselect(
-        "Pilih Zona Aktif untuk Kalkulasi:",
-        options=list(AOI_MASTER.keys()),
-        default=list(AOI_MASTER.keys())
+    st.markdown("### 📍 Titik Lokasi & Zona AOI")
+    for kode, d in AOI_DATA.items():
+        st.markdown(
+            f"- <span style='color:{d['hex']}; font-weight:700;'>● {d['nama']}</span> "
+            f"(`{d['luas_m2']:,.2f} m²`) — [Buka Maps]({d['maps_url']})",
+            unsafe_allow_html=True
+        )
+
+    aoi_aktif = st.multiselect(
+        "Pilih AOI Aktif:",
+        options=list(AOI_DATA.keys()),
+        default=list(AOI_DATA.keys())
     )
-    if not pilihan_aoi:
-        pilihan_aoi = list(AOI_MASTER.keys())
-        st.warning("Minimal 1 area dipilih. Menampilkan seluruh zona.")
-
-    st.markdown("### ⚙️ Parameter Teknis Floating PV")
-    gcr = st.slider("Ground Coverage Ratio (GCR %)", 45, 70, 56, help="Rasio area modul PV terhadap luas permukaan perairan AoI")
-    modul_wp = st.selectbox("Kapasitas Modul Marine-Grade (Wp)", [550, 580, 600, 620], index=1)
-    tilt_deg = st.slider("Sudut Kemiringan Modul (°)", 5, 15, 10)
-
-    # Perhitungan Total Luas & Kapasitas berdasarkan AoI yang dipilih
-    luas_per_modul = 2.58  # m2 per modul
-    total_luas_m2 = sum(AOI_MASTER[k]["luas_m2"] for k in pilihan_aoi)
-    total_luas_modul_m2 = total_luas_m2 * (gcr / 100.0)
-    total_modul = int(total_luas_modul_m2 / luas_per_modul)
-    total_kapasitas_mwp = (total_modul * modul_wp) / 1e6
-
-    st.info(f"""
-    **Ringkasan Zona Terpilih ({len(pilihan_aoi)} AoI):**
-    - **Total Luas Perairan:** `{total_luas_m2:,.2f} m²`
-    - **Luas Efektif Modul:** `{total_luas_modul_m2:,.2f} m²`
-    - **Total Modul PV:** `{total_modul:,} unit`
-    - **Total Kapasitas:** `{total_kapasitas_mwp:.2f} MWp`
-    """)
+    if not aoi_aktif:
+        aoi_aktif = list(AOI_DATA.keys())
 
     st.markdown("---")
-    st.markdown("### 🌊 Simulasi Kondisi Perairan")
-    mode_simulasi = st.radio(
-        "Skenario Telemetri:",
-        [
-            "Normal (Operasi Optimal)",
-            "Gelombang Tinggi & Arus Outfall Kuat",
-            "Soiling Garam / Biofouling Tinggi"
-        ],
-        index=0
+    st.markdown("### ⚙️ Parameter Desain Marine PV")
+    gcr = st.slider("Ground Coverage Ratio (GCR %)", 45, 70, 56)
+    modul_wp = st.selectbox("Kapasitas Modul Marine PV (Wp)", [550, 580, 600, 620], index=1)
+    luas_per_modul = 2.58  # m2 per modul
+
+    total_luas_aktif = sum(AOI_DATA[k]["luas_m2"] for k in aoi_aktif)
+    total_modul_aktif = int((total_luas_aktif * (gcr / 100.0)) / luas_per_modul)
+    total_mwp_aktif = (total_modul_aktif * modul_wp) / 1e6
+
+    st.info(
+        f"**Total Luas Aktif:** `{total_luas_aktif:,.2f} m²`\n\n"
+        f"**Kapasitas Terpasang:** `{total_mwp_aktif:.2f} MWp` (`{total_modul_aktif:,}` modul)"
     )
-    auto_refresh = st.checkbox("Auto-Refresh Real-Time (10 dtk)", value=False)
+
+    st.markdown("---")
+    st.markdown("### 🚨 Simulasi & Alarm")
+    skenario = st.selectbox(
+        "Kondisi Telemetri Real-Time:",
+        ["Normal", "Gelombang / Arus Tinggi", "Soiling / Biofouling"]
+    )
+    col_b1, col_b2 = st.columns(2)
+    with col_b1:
+        if st.button("ACK Alarm"):
+            st.session_state.alarm_acked = True
+    with col_b2:
+        if st.button("Reset Alarm"):
+            st.session_state.alarm_acked = False
+
+    auto_refresh = st.checkbox("Auto-Refresh (10 detik)", value=False)
 
 # ==============================================================================
-# GENERATOR TELEMETRI REAL-TIME
+# TELEMETRI REAL-TIME & PERHITUNGAN
 # ==============================================================================
-np.random.seed(int(now_wib.timestamp()) % 1000)
+rng = np.random.default_rng(int(now_wib.timestamp()) % 10000)
 
-if mode_simulasi == "Normal (Operasi Optimal)":
-    irradiance = np.random.uniform(850, 935)
-    suhu_air_intake = np.random.uniform(28.5, 29.8)
-    suhu_air_outfall = suhu_air_intake + np.random.uniform(3.5, 5.0)  # Efek thermal plume outfall
-    tinggi_gelombang = np.random.uniform(0.18, 0.38)
-    beban_mooring_kn = np.random.uniform(45.0, 62.0)
-    pr_persen = np.random.uniform(86.2, 89.8)
-elif mode_simulasi == "Gelombang Tinggi & Arus Outfall Kuat":
-    irradiance = np.random.uniform(640, 760)
-    suhu_air_intake = np.random.uniform(28.0, 29.2)
-    suhu_air_outfall = suhu_air_intake + np.random.uniform(4.0, 5.5)
-    tinggi_gelombang = np.random.uniform(0.85, 1.30)
-    beban_mooring_kn = np.random.uniform(118.0, 148.0)
-    pr_persen = np.random.uniform(79.5, 83.2)
+if skenario == "Normal":
+    irradiance = float(rng.uniform(840, 930))
+    wave_h = float(rng.uniform(0.15, 0.38))
+    mooring_kn = float(rng.uniform(42.0, 60.0))
+    pr_pct = float(rng.uniform(86.0, 89.8))
+    t_air = float(rng.uniform(28.5, 29.8))
+elif skenario == "Gelombang / Arus Tinggi":
+    irradiance = float(rng.uniform(630, 760))
+    wave_h = float(rng.uniform(0.85, 1.35))
+    mooring_kn = float(rng.uniform(120.0, 150.0))
+    pr_pct = float(rng.uniform(79.0, 83.0))
+    t_air = float(rng.uniform(28.0, 29.3))
 else:
-    irradiance = np.random.uniform(860, 925)
-    suhu_air_intake = np.random.uniform(29.2, 30.5)
-    suhu_air_outfall = suhu_air_intake + np.random.uniform(4.2, 5.8)
-    tinggi_gelombang = np.random.uniform(0.22, 0.42)
-    beban_mooring_kn = np.random.uniform(52.0, 68.0)
-    pr_persen = np.random.uniform(72.0, 76.5)
+    irradiance = float(rng.uniform(850, 920))
+    wave_h = float(rng.uniform(0.20, 0.40))
+    mooring_kn = float(rng.uniform(48.0, 66.0))
+    pr_pct = float(rng.uniform(71.5, 76.2))
+    t_air = float(rng.uniform(29.4, 30.8))
 
-daya_aktif_mw = total_kapasitas_mwp * (irradiance / 1000.0) * (pr_persen / 100.0)
-energi_harian_mwh = total_kapasitas_mwp * 4.65 * (pr_persen / 100.0)
-co2_reduksi_ton = energi_harian_mwh * 0.85
+daya_mw = total_mwp_aktif * (irradiance / 1000.0) * (pr_pct / 100.0)
+energi_mwh = total_mwp_aktif * 4.65 * (pr_pct / 100.0)
 
 # ==============================================================================
-# BARIS 1: 5 KARTU METRIK KPI UTAMA
+# KPI BARIS ATAS
 # ==============================================================================
-c1, c2, c3, c4, c5 = st.columns(5)
-
-with c1:
-    st.markdown(f"""
-    <div class="kpi-card" style="border-top-color: #00f5d4;">
-        <div class="kpi-label">Total Luas Area Aktif</div>
-        <div class="kpi-value">{total_luas_m2:,.2f} m²</div>
-        <div class="kpi-sub">{total_luas_m2/10000:.2f} Hektar ({len(pilihan_aoi)} Zona AoI)</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with c2:
-    st.markdown(f"""
-    <div class="kpi-card" style="border-top-color: #38bdf8;">
-        <div class="kpi-label">Kapasitas Desain Terpasang</div>
-        <div class="kpi-value">{total_kapasitas_mwp:.2f} MWp</div>
-        <div class="kpi-sub">{total_modul:,} Modul ({modul_wp} Wp | GCR {gcr}%)</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with c3:
-    st.markdown(f"""
-    <div class="kpi-card" style="border-top-color: #60a5fa;">
-        <div class="kpi-label">Daya Aktif Real-Time (Pac)</div>
-        <div class="kpi-value">{daya_aktif_mw:.2f} MW</div>
-        <div class="kpi-sub">Irradiance: {irradiance:.0f} W/m²</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with c4:
-    warna_pr = "#10b981" if pr_persen >= 85 else ("#f59e0b" if pr_persen >= 78 else "#ef4444")
-    st.markdown(f"""
-    <div class="kpi-card" style="border-top-color: {warna_pr};">
-        <div class="kpi-label">Performance Ratio (PR)</div>
-        <div class="kpi-value" style="color:{warna_pr};">{pr_persen:.1f}%</div>
-        <div class="kpi-sub">Estimasi: {energi_harian_mwh:.1f} MWh/hari</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-with c5:
-    warna_wave = "#10b981" if tinggi_gelombang < 0.6 else "#ef4444"
-    st.markdown(f"""
-    <div class="kpi-card" style="border-top-color: {warna_wave};">
-        <div class="kpi-label">Gelombang & Mooring</div>
-        <div class="kpi-value" style="color:{warna_wave};">{tinggi_gelombang:.2f} m</div>
-        <div class="kpi-sub">Max Load: {beban_mooring_kn:.1f} kN | CO₂ -{co2_reduksi_ton:.1f}t</div>
-    </div>
-    """, unsafe_allow_html=True)
+k1, k2, k3, k4, k5 = st.columns(5)
+k1.markdown(f"""<div class="kpi-box" style="border-top-color:#00f5d4;"><div class="kpi-title">Luas AOI Aktif</div><div class="kpi-num">{total_luas_aktif:,.2f} m²</div><div class="kpi-note">{total_luas_aktif/10000:.2f} Ha ({len(aoi_aktif)} Zona)</div></div>""", unsafe_allow_html=True)
+k2.markdown(f"""<div class="kpi-box" style="border-top-color:#38bdf8;"><div class="kpi-title">Kapasitas Desain</div><div class="kpi-num">{total_mwp_aktif:.2f} MWp</div><div class="kpi-note">{total_modul_aktif:,} Modul ({modul_wp} Wp)</div></div>""", unsafe_allow_html=True)
+k3.markdown(f"""<div class="kpi-box" style="border-top-color:#60a5fa;"><div class="kpi-title">Daya Real-Time</div><div class="kpi-num">{daya_mw:.2f} MW</div><div class="kpi-note">Irradiance: {irradiance:.0f} W/m²</div></div>""", unsafe_allow_html=True)
+warna_pr = "#10b981" if pr_pct >= 85 else ("#f59e0b" if pr_pct >= 78 else "#ef4444")
+k4.markdown(f"""<div class="kpi-box" style="border-top-color:{warna_pr};"><div class="kpi-title">Performance Ratio</div><div class="kpi-num" style="color:{warna_pr};">{pr_pct:.1f}%</div><div class="kpi-note">Est. {energi_mwh:.1f} MWh/hari</div></div>""", unsafe_allow_html=True)
+warna_wv = "#10b981" if wave_h < 0.6 else "#ef4444"
+k5.markdown(f"""<div class="kpi-box" style="border-top-color:{warna_wv};"><div class="kpi-title">Gelombang & Mooring</div><div class="kpi-num" style="color:{warna_wv};">{wave_h:.2f} m</div><div class="kpi-note">Beban: {mooring_kn:.1f} kN | Air {t_air:.1f}°C</div></div>""", unsafe_allow_html=True)
 
 st.markdown("<br>", unsafe_allow_html=True)
 
 # ==============================================================================
-# BARIS 2: EARLY WARNING ALARM SYSTEM
+# BANNER ALARM & SOUND ALERT
 # ==============================================================================
-if mode_simulasi == "Normal (Operasi Optimal)":
-    st.markdown(f"""
-    <div class="alarm-normal">
-        🟢 STATUS SISTEM NORMAL — Seluruh array ponton pada AoI 1 (Outfall), AoI 2 (Barat Jetty), dan AoI 3 (Timur Jetty) stabil. Suhu air intake: {suhu_air_intake:.1f}°C | Suhu air outfall: {suhu_air_outfall:.1f}°C.
-    </div>
-    """, unsafe_allow_html=True)
-elif mode_simulasi == "Gelombang Tinggi & Arus Outfall Kuat":
-    st.markdown(f"""
-    <div class="alarm-critical">
-        🔴 PERINGATAN HIDRODINAMIKA — Gelombang {tinggi_gelombang:.2f} m & beban mooring {beban_mooring_kn:.1f} kN! 
-        Tindakan: Pantau tegangan anchor line pada AoI 1 (Dekat Outfall) dan AoI 3 (Sisi Timur Jetty yang terbuka terhadap gelombang laut lepas).
-    </div>
-    """, unsafe_allow_html=True)
+if skenario == "Normal":
+    st.markdown("""<div class="alarm-ok">🟢 NORMAL — Operasi Marine PV pada AOI 1, AOI 2, dan AOI 3 berjalan stabil sesuai batas batimetri dan mooring.</div>""", unsafe_allow_html=True)
+elif skenario == "Gelombang / Arus Tinggi":
+    st.markdown(f"""<div class="alarm-crit">🔴 ALARM HIDRODINAMIKA — Tinggi gelombang {wave_h:.2f} m & tegangan mooring {mooring_kn:.1f} kN! Cek anchor line pada AOI 1 (Outfall) & AOI 3 (Timur Jetty).</div>""", unsafe_allow_html=True)
+    if not st.session_state.alarm_acked:
+        play_alarm_beep(920)
 else:
-    st.markdown(f"""
-    <div class="alarm-warning">
-        🟡 PERINGATAN SOILING / KRISTAL GARAM — PR turun ke {pr_persen:.1f}%. 
-        Tindakan: Aktifkan siklus pembilasan air tawar otomatis & periksa potensi penumpukan biofouling/ubur-ubur di sekitar perimeter AoI 2 (Sisi Barat Jetty).
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown(f"""<div class="alarm-warn">🟡 PERINGATAN SOILING / BIOFOULING — PR turun ke {pr_pct:.1f}%. Jadwalkan pembilasan modul & inspeksi perimeter AOI 2 (Barat Jetty).</div>""", unsafe_allow_html=True)
+    if not st.session_state.alarm_acked:
+        play_alarm_beep(660)
 
 st.markdown("<br>", unsafe_allow_html=True)
 
 # ==============================================================================
-# BARIS 3: PETA GEOSPASIAL 3 AOI & GRAFIK PERBANDINGAN KAPASITAS / PRODUKSI
+# PETA TITIK LOKASI 3 AOI & GRAFIK PRODUKSI HARIAN
 # ==============================================================================
-col_map, col_chart = st.columns([1.15, 1.15])
+col_peta, col_grafik = st.columns([1.15, 1.15])
 
-with col_map:
-    st.markdown("#### 🛰️ Peta Tata Letak 3 Area of Interest (Sesuai Peta Batimetri)")
-    
+with col_peta:
+    st.markdown("#### 🗺️ Peta Titik Lokasi AOI 1, AOI 2 & AOI 3")
     m = folium.Map(
-        location=[-7.6422, 113.0198],
+        location=[-7.6422, 113.0200],
         zoom_start=15,
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         attr="Esri World Imagery"
     )
-    
-    for nama_aoi, info in AOI_MASTER.items():
-        aktif = nama_aoi in pilihan_aoi
-        kap_aoi = (int((info["luas_m2"] * (gcr / 100.0)) / luas_per_modul) * modul_wp) / 1e6
-        
+
+    for kode, d in AOI_DATA.items():
+        aktif = kode in aoi_aktif
+        kap_z = (int((d["luas_m2"] * (gcr / 100.0)) / luas_per_modul) * modul_wp) / 1e6
         folium.Polygon(
-            locations=info["polygon"],
-            color=info["hex"],
+            locations=d["polygon"],
+            color=d["hex"],
             weight=3 if aktif else 1,
             fill=True,
-            fill_color=info["hex"],
-            fill_opacity=0.42 if aktif else 0.12,
-            tooltip=(
-                f"<b>{nama_aoi} ({info['warna_label']})</b><br>"
-                f"Lokasi: {info['lokasi']}<br>"
-                f"Luas: {info['luas_m2']:,.2f} m²<br>"
-                f"Kapasitas Desain: {kap_aoi:.2f} MWp"
-            )
+            fill_color=d["hex"],
+            fill_opacity=0.38 if aktif else 0.10,
+            tooltip=f"{d['nama']} ({d['luas_m2']:,.2f} m²) — {kap_z:.2f} MWp"
         ).add_to(m)
 
-    # Marker Referensi Infrastruktur PLTGU Grati
-    folium.Marker(
-        [-7.6435, 113.0168],
-        popup="AoI 1: Dekat Outfall (169.576,72 m²)",
-        icon=folium.Icon(color="red", icon="bolt", prefix="fa")
-    ).add_to(m)
-    folium.Marker(
-        [-7.6418, 113.0205],
-        popup="AoI 2: Sisi Barat Jetty (62.818,74 m²)",
-        icon=folium.Icon(color="green", icon="bolt", prefix="fa")
-    ).add_to(m)
-    folium.Marker(
-        [-7.64195, 113.02235],
-        popup="AoI 3: Sisi Timur Jetty (119.846,99 m²)",
-        icon=folium.Icon(color="orange", icon="bolt", prefix="fa")
-    ).add_to(m)
+        folium.Marker(
+            location=d["marker"],
+            popup=folium.Popup(
+                f"<b>{d['nama']}</b><br>"
+                f"Warna: {d['warna_nama']}<br>"
+                f"Luas: {d['luas_m2']:,.2f} m²<br>"
+                f"Kedalaman: {d['kedalaman_min_m']:.2f} – {d['kedalaman_max_m']:.2f} m<br>"
+                f"<a href='{d['maps_url']}' target='_blank'>Buka Google Maps</a>",
+                max_width=240
+            ),
+            tooltip=f"{kode}: {d['luas_m2']:,.2f} m²",
+            icon=folium.Icon(color=d["folium_color"], icon="bolt", prefix="fa")
+        ).add_to(m)
 
-    st_folium(m, width=None, height=430, use_container_width=True)
+    st_folium(m, width=None, height=420, use_container_width=True)
 
-with col_chart:
-    st.markdown("#### 📈 Kurva Profil Daya Harian per Zona AoI (MW)")
-    
+with col_grafik:
+    st.markdown("#### 📈 Profil Daya Real-Time per Zona AOI (MW)")
     jam = np.arange(5, 19)
-    irrad_kurva = 920 * np.exp(-0.5 * ((jam - 12.0) / 2.4) ** 2)
-    irrad_kurva[0] = 35
-    irrad_kurva[-1] = 40
-    
+    irrad_prof = 920 * np.exp(-0.5 * ((jam - 12.0) / 2.4) ** 2)
+    irrad_prof[0] = 35
+    irrad_prof[-1] = 40
+
     fig = go.Figure()
-    for nama_aoi in pilihan_aoi:
-        info = AOI_MASTER[nama_aoi]
-        kap_aoi = (int((info["luas_m2"] * (gcr / 100.0)) / luas_per_modul) * modul_wp) / 1e6
-        # Koreksi suhu outfall pada AoI 1 sedikit menurunkan PR sebesar ~1.2% dibanding sisi intake
-        faktor_suhu = 0.988 if nama_aoi == "Area of Interest 1" else 1.0
-        daya_kurva = kap_aoi * (irrad_kurva / 1000.0) * (pr_persen / 100.0) * faktor_suhu
-        
+    for kode in aoi_aktif:
+        d = AOI_DATA[kode]
+        kap_z = (int((d["luas_m2"] * (gcr / 100.0)) / luas_per_modul) * modul_wp) / 1e6
+        faktor_aoi = 0.988 if kode == "AOI 1" else 1.0
+        y_mw = kap_z * (irrad_prof / 1000.0) * (pr_pct / 100.0) * faktor_aoi
         fig.add_trace(go.Scatter(
             x=[f"{j:02d}:00" for j in jam],
-            y=daya_kurva,
+            y=y_mw,
             mode="lines+markers",
-            name=f"{nama_aoi} ({info['lokasi']} - {kap_aoi:.2f} MWp)",
-            line=dict(color=info["hex"], width=3),
+            name=f"{kode} ({d['luas_m2']:,.0f} m²)",
+            line=dict(color=d["hex"], width=3),
             stackgroup="one"
         ))
-        
+
     fig.update_layout(
         template="plotly_dark",
-        paper_bgcolor="#111827",
-        plot_bgcolor="#0b0f19",
-        height=430,
+        paper_bgcolor="#0f172a",
+        plot_bgcolor="#070b14",
+        height=420,
         margin=dict(l=20, r=20, t=30, b=20),
-        yaxis_title="Akumulasi Daya Output (MW)",
-        xaxis_title="Waktu Operasi (WIB)",
+        yaxis_title="Daya Output (MW)",
+        xaxis_title="Waktu (WIB)",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
     )
     st.plotly_chart(fig, use_container_width=True)
 
 # ==============================================================================
-# BARIS 4: RINCIAN KARTU & TABEL REKAPITULASI 3 AREA OF INTEREST
+# TABEL REKAPITULASI 3 AOI & BATIMETRI
 # ==============================================================================
-st.markdown("#### 📊 Rincian Teknis & Telemetri per Area of Interest (Peta Batimetri)")
-
-cols_aoi = st.columns(3)
-rekap_rows = []
-
-for idx, (nama_aoi, info) in enumerate(AOI_MASTER.items()):
-    luas_mod = info["luas_m2"] * (gcr / 100.0)
-    jml_mod = int(luas_mod / luas_per_modul)
-    kap_mwp = (jml_mod * modul_wp) / 1e6
-    
-    # Karakteristik termal & hidrodinamika spesifik per zona
-    if nama_aoi == "Area of Interest 1":
-        suhu_sel = suhu_air_outfall + (irradiance * 0.015)
-        moor_zone = beban_mooring_kn * 1.05
-        catatan_teknis = "Perhatikan plume air hangat outfall (+3-5°C)"
-    elif nama_aoi == "Area of Interest 2":
-        suhu_sel = suhu_air_intake + (irradiance * 0.015)
-        moor_zone = beban_mooring_kn * 0.85
-        catatan_teknis = "Terlindung breakwater, suhu air paling dingin"
-    else:
-        suhu_sel = suhu_air_intake + (irradiance * 0.0155)
-        moor_zone = beban_mooring_kn * 1.12
-        catatan_teknis = "Terbuka ke laut timur, butuh damper gelombang"
-
-    prod_mwh = kap_mwp * 4.65 * (pr_persen / 100.0)
-    status_aktif = "AKTIF" if nama_aoi in pilihan_aoi else "NON-AKTIF"
-
-    rekap_rows.append({
-        "Nama Zona": nama_aoi,
-        "Lokasi": info["lokasi"],
-        "Warna Peta": info["warna_label"],
-        "Luas Area (m²)": f"{info['luas_m2']:,.2f}",
-        "Jumlah Modul": f"{jml_mod:,}",
-        "Kapasitas (MWp)": round(kap_mwp, 2),
-        "Estimasi Energi (MWh/hari)": round(prod_mwh, 2),
-        "Kedalaman Batimetri": info["kedalaman_avg"],
-        "Status": status_aktif
+st.markdown("#### 📋 Rekapitulasi Luas, Kedalaman Batimetri & Kapasitas per AOI")
+rows = []
+for kode, d in AOI_DATA.items():
+    jml_m = int((d["luas_m2"] * (gcr / 100.0)) / luas_per_modul)
+    kap_z = (jml_m * modul_wp) / 1e6
+    rows.append({
+        "Zona": d["nama"],
+        "Warna": d["warna_nama"],
+        "Luas (m²)": f"{d['luas_m2']:,.2f}",
+        "Kedalaman Batimetri (m)": f"{d['kedalaman_min_m']:.2f} – {d['kedalaman_max_m']:.2f}",
+        "Grid UTM": d["utm_grid"],
+        "Jumlah Modul": f"{jml_m:,}",
+        "Kapasitas (MWp)": round(kap_z, 2),
+        "Link Maps": d["maps_url"]
     })
 
-    with cols_aoi[idx]:
-        st.markdown(f"""
-        <div style="background:#111827; border:1px solid #1f2937; border-left:5px solid {info['hex']}; border-radius:8px; padding:16px;">
-            <div style="font-weight:800; color:{info['hex']}; font-size:16px;">{nama_aoi} ({info['warna_label']})</div>
-            <div style="font-size:13px; color:#94a3b8; margin-bottom:10px;">📍 Lokasi: <b>{info['lokasi']}</b></div>
-            <div style="font-size:13.5px; color:#e2e8f0; line-height:1.7;">
-                • Luas Area: <b>{info['luas_m2']:,.2f} m²</b><br>
-                • Kapasitas Desain: <b>{kap_mwp:.2f} MWp</b> ({jml_mod:,} modul)<br>
-                • Estimasi Produksi: <b>{prod_mwh:.2f} MWh/hari</b><br>
-                • Suhu Sel PV: <b>{suhu_sel:.1f} °C</b> | Mooring: <b>{moor_zone:.1f} kN</b><br>
-                • Catatan Desain: <i>{catatan_teknis}</i>
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
-
-st.markdown("<br>", unsafe_allow_html=True)
-st.dataframe(pd.DataFrame(rekap_rows), use_container_width=True, hide_index=True)
+st.dataframe(
+    pd.DataFrame(rows),
+    column_config={"Link Maps": st.column_config.LinkColumn("Google Maps")},
+    use_container_width=True,
+    hide_index=True
+)
 
 if auto_refresh:
     time.sleep(10)
