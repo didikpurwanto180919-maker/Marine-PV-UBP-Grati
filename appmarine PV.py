@@ -14,7 +14,7 @@ import time
 # KONFIGURASI HALAMAN & GAYA DARK-MODE SCADA
 # ==============================================================================
 st.set_page_config(
-    page_title="MARINE PV REAL-TIME IRRDIANCE SCADA - PLTGU GRATI",
+    page_title="MARINE PV REAL-TIME IRRADIANCE SCADA - PLTGU GRATI",
     page_icon="☀️",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -69,13 +69,6 @@ st.markdown("""
         font-size: 11.5px;
         color: #00f5d4;
     }
-    .src-box {
-        background-color: #0f172a;
-        border: 1px solid #1e293b;
-        border-radius: 8px;
-        padding: 12px 14px;
-        font-size: 12.5px;
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -127,7 +120,7 @@ ZONA_MASTER = {
         "maps_url": "https://maps.app.goo.gl/cT5L7a3bbDbiRcKA9",
     },
     "AoI 2 - Sisi Barat Jetty": {
-        "luas_m2": 62818.74,
+        "luas_m2": 119846.99,  # Ditukar dari AoI 3
         "warna": "#10b981",
         "utm_center": (723460.0, 9154800.0),
         "utm_bbox": (723360.0, 723560.0, 9154520.0, 9155080.0),
@@ -135,7 +128,7 @@ ZONA_MASTER = {
         "maps_url": "https://maps.app.goo.gl/Y3YMrPEDerSvccDSA",
     },
     "AoI 3 - Sisi Timur Jetty": {
-        "luas_m2": 119846.99,
+        "luas_m2": 62818.74,   # Ditukar dari AoI 2
         "warna": "#facc15",
         "utm_center": (723800.0, 9154800.0),
         "utm_bbox": (723720.0, 723920.0, 9154500.0, 9155100.0),
@@ -207,7 +200,6 @@ def fetch_irradiance_data(source_name: str, lat: float, lon: float, api_key: str
     tz_wib = pytz.timezone("Asia/Jakarta")
     now_dt = datetime.now(tz_wib)
 
-    # 1, 2, 3: Keluarga endpoint Open-Meteo (mendukung akses publik tanpa key)
     if source_name in [
         "1. Open-Meteo Forecast API",
         "2. Open-Meteo Satellite Radiation API",
@@ -241,12 +233,10 @@ def fetch_irradiance_data(source_name: str, lat: float, lon: float, api_key: str
                     "wind_ms": [w / 3.6 for w in wind_list] if wind_list else [4.0] * len(times),
                     "temp_c": temp_list if temp_list else [30.0] * len(times),
                 })
-                # Cari indeks jam terdekat dengan waktu WIB sekarang
                 curr_prefix = now_dt.strftime("%Y-%m-%dT%H:00")
                 matches = df.index[df["waktu"].str.startswith(curr_prefix[:13])].tolist()
                 idx_now = matches[0] if matches else min(11, len(df) - 1)
                 ghi_now = float(df.loc[idx_now, "ghi"])
-                # Jika saat ini malam/dini hari, sediakan nilai referensi puncak siang agar kurva tetap informatif
                 if ghi_now <= 5.0:
                     ghi_now = float(df["ghi"].max()) if float(df["ghi"].max()) > 5.0 else 780.0
                 return {
@@ -261,7 +251,6 @@ def fetch_irradiance_data(source_name: str, lat: float, lon: float, api_key: str
         except Exception:
             pass
 
-    # 4: Solcast API (memerlukan Bearer API Key)
     if source_name == "4. Solcast Radiation & Weather API" and api_key.strip():
         try:
             headers = {"Authorization": f"Bearer {api_key.strip()}"}
@@ -295,7 +284,6 @@ def fetch_irradiance_data(source_name: str, lat: float, lon: float, api_key: str
         except Exception:
             pass
 
-    # 5: OpenWeather Solar Irradiance API (memerlukan appid)
     if source_name == "5. OpenWeather Solar Irradiance API" and api_key.strip():
         try:
             params = {
@@ -332,7 +320,6 @@ def fetch_irradiance_data(source_name: str, lat: float, lon: float, api_key: str
         except Exception:
             pass
 
-    # 6 atau Fallback: Baseline Historis Global Solar Atlas / Model Pesisir Grati
     jam_arr = np.arange(5, 19)
     puncak_ghi = 910.0 if "Global Solar Atlas" in source_name else 865.0
     kurva_ghi = puncak_ghi * np.exp(-0.5 * ((jam_arr - 12.0) / 2.4) ** 2)
@@ -372,9 +359,9 @@ st.markdown(f"""
 <div class="scada-header">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div>
-            <p class="scada-title">☀️ MARINE PV REAL-TIME IRRDIANCE & PRODUCTION SCADA — PLTGU GRATI</p>
+            <p class="scada-title">☀️ MARINE PV REAL-TIME IRRADIANCE & PRODUCTION SCADA — PLTGU GRATI</p>
             <p class="scada-sub">
-                3 Zona Batimetri (AoI 1, AoI 2, AoI 3 • Total 352.242,45 m²) • Multi-Sumber Iradiance Matahari
+                3 Zona Batimetri (AoI 1: 169.576,72 m² • AoI 2: 119.846,99 m² • AoI 3: 62.818,74 m² | Total 352.242,45 m²)
             </p>
         </div>
         <div>
@@ -423,7 +410,6 @@ with st.sidebar:
     luas_per_modul = 2.58
     auto_refresh = st.checkbox("Auto-Refresh Real-Time (15 detik)", value=False)
 
-# Ambil data iradiance berdasarkan titik pusat rata-rata zona aktif
 lat_ref = float(np.mean([ZONA_MASTER[z]["lat"] for z in zona_aktif]))
 lon_ref = float(np.mean([ZONA_MASTER[z]["lon"] for z in zona_aktif]))
 irr_data = fetch_irradiance_data(sumber_terpilih, lat_ref, lon_ref, api_key_input)
@@ -442,7 +428,6 @@ for z_name, z_info in ZONA_MASTER.items():
     jml_mod = int(luas_mod / luas_per_modul)
     kap_mwp = (jml_mod * wp_modul) / 1e6
 
-    # Penyesuaian suhu & PR per lokasi batimetri
     if "AoI 1" in z_name:
         pr_zona = 86.8
         suhu_sel = irr_data["temp_c"] + 2.8 + (irr_data["ghi"] * 0.015)
@@ -493,7 +478,7 @@ with c2:
     st.markdown(f"""
     <div class="kpi-card" style="border-top-color:#00f5d4;">
         <div class="kpi-label">Luas Area Aktif</div>
-        <div class="kpi-val">{total_luas:,.0f} m²</div>
+        <div class="kpi-val">{total_luas:,.2f} m²</div>
         <div class="kpi-sub">{len(zona_aktif)} dari 3 Zona AoI</div>
     </div>
     """, unsafe_allow_html=True)
@@ -553,7 +538,7 @@ with col_peta:
         ).add_to(m)
         folium.Marker(
             [z_info["lat"], z_info["lon"]],
-            popup=f"<b>{z_name}</b><br><a href='{z_info['maps_url']}' target='_blank'>Buka Google Maps</a>",
+            popup=f"<b>{z_name}</b><br>Luas: {z_info['luas_m2']:,.2f} m²<br><a href='{z_info['maps_url']}' target='_blank'>Buka Google Maps</a>",
             icon=folium.Icon(color="blue" if aktif else "gray", icon="bolt", prefix="fa")
         ).add_to(m)
     st_folium(m, width=None, height=410, use_container_width=True)
@@ -562,7 +547,6 @@ with col_grafik:
     st.markdown("#### 📈 Profil Iradiance (W/m²) & Produksi Daya Total (MW)")
     df_h = irr_data["df_hourly"].copy()
     df_h["label_x"] = df_h["waktu"].astype(str).str[-5:]
-    # Hitung estimasi daya gabungan zona aktif sepanjang kurva waktu
     pr_rata = np.mean([86.8 if "AoI 1" in z else (88.6 if "AoI 2" in z else 88.0) for z in zona_aktif]) / 100.0
     df_h["daya_mw"] = total_mwp * (df_h["ghi"] / 1000.0) * pr_rata
 
